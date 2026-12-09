@@ -1,0 +1,322 @@
+
+"use strict";
+
+const express = require("express");
+const crypto = require("crypto");
+const Database = require("better-sqlite3");
+const path = require("path");
+
+const app = express();
+
+const PORT = Number(process.env.PORT || 3000);
+const BOT_TOKEN = process.env.BOT_TOKEN;
+const BOT_USERNAME = (process.env.BOT_USERNAME || "").replace(/^@/, "");
+const APP_SHORT_NAME = process.env.APP_SHORT_NAME || "";
+const ADMIN_IDS = (process.env.ADMIN_IDS || "")
+  .split(",")
+  .map(v => v.trim())
+  .filter(Boolean);
+
+if (!BOT_TOKEN) {
+  throw new Error("Не задан BOT_TOKEN");
+}
+
+if (!BOT_USERNAME || !APP_SHORT_NAME) {
+  console.warn("BOT_USERNAME или APP_SHORT_NAME не настроены. Реферальные ссылки будут недоступны.");
+}
+
+app.use(express.json({ limit: "30kb" }));
+app.use(express.static(path.join(__dirname, "public")));
+
+const db = new Database(path.join(__dirname, "jeely.sqlite"));
+db.pragma("journal_mode = WAL");
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    referral_code TEXT UNIQUE NOT NULL,
+    referred_by TEXT,
+    pending_coins INTEGER NOT NULL DEFAULT 0,
+    coins INTEGER NOT NULL DEFAULT 0,
+    shards INTEGER NOT NULL DEFAULT 0,
+    stars INTEGER NOT NULL DEFAULT 0,
+    claimed_milestones TEXT NOT NULL DEFAULT '[]',
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS referrals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    inviter_id TEXT NOT NULL,
+    invited_id TEXT NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL
+  );
+`);
+
+function verifyTelegramInitData(initData) {
+  if (!initData || typeof initData !== "string") {
+    throw new Error("Нет данных Telegram");
+  }
+
+  const params = new URLSearchParams(initData);
+  const receivedHash = params.get("hash");
+
+  if (!receivedHash) {
+    throw new Error("Отсутствует подпись Telegram");
+  }
+
+  const authDate = Number(params.get("auth_date"));
+
+  if (!Number.isFinite(authDate) ||
+      Math.floor(Date.now() / 1000) - authDate > 86400 ||
+      authDate > Math.floor(Date.now() / 1000) + 60) {
+    throw new Error("Данные Telegram устарели или некорректны");
+  }
+
+  const entries = [];
+
+  for (const [key, value] of params.entries()) {
+    if (key !== "hash") entries.push([key, value]);
+  }
+
+  entries.sort((a, b) => a[0].localeCompare(b[0]));
+
+  const dataCheckString = entries
+    .map(([key, value]) => `${key}=${value}`)
+    .join("\n");
+
+  const secretKey = crypto
+    .createHmac("sha256", "WebAppData")
+    .update(BOT_TOKEN)
+    .digest();
+
+  const calculatedHash = crypto
+    .createHmac("sha256", secretKey)
+    .update(dataCheckString)
+    .digest("hex");
+
+  const a = Buffer.from(calculatedHash, "hex");
+  const b = Buffer.from(receivedHash, "hex");
+
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    throw new Error("Подпись Telegram не прошла проверку");
+  }
+
+  const userText = params.get("user");
+  if (!userText) throw new Error("Telegram не передал пользователя");
+
+  const user = JSON.parse(userText);
+
+  if (!user.id) throw new Error("Не найден Telegram ID");
+
+  return {
+    id: String(user.id),
+    startParam: params.get("start_param") || ""
+  };
+}
+
+function auth(req, res, next) {
+  try {
+    const initData = req.get("X-Telegram-Init-Data");
+    req.telegramUser = verifyTelegramInitData(initData);
+    next();
+  } catch (error) {
+    res.status(401).json({ error: error.message });
+  }
+}
+
+function referralLink(code) {
+  if (!BOT_USERNAME || !APP_SHORT_NAME) return "";
+
+  return `https://t.me/${BOT_USERNAME}/${APP_SHORT_NAME}?startapp=${encodeURIComponent(code)}`;
+}
+
+const findUser = db.prepare("SELECT * FROM users WHERE id = ?");
+const createUser = db.prepare(`
+  INSERT OR IGNORE INTO users (id, referral_code, created_at)
+  VALUES (?, ?, ?)
+`);
+
+const registerReferral = db.transaction((invitedId, inviterId) => {
+  if (!inviterId || invitedId === inviterId) return false;
+
+  const inviter = findUser.get(inviterId);
+  const invited = findUser.get(invitedId);
+
+  if (!inviter || !invited) return false;
+  if (invited.referred_by) return false;
+
+  const result = db.prepare(`
+    INSERT OR IGNORE INTO referrals (inviter_id, invited_id, created_at)
+    VALUES (?, ?, ?)
+  `).run(inviterId, invitedId, Date.now());
+
+  if (result.changes !== 1) return false;
+
+  db.prepare(`
+    UPDATE users
+    SET referred_by = ?, pending_coins = pending_coins + 1000
+    WHERE id = ?
+  `).run(inviterId, invitedId);
+
+  db.prepare(`
+    UPDATE users
+    SET pending_coins = pending_coins + 1000
+    WHERE id = ?
+  `).run(inviterId);
+
+  return true;
+});
+
+function ensureUser(telegramUser) {
+  const id = telegramUser.id;
+  const code = "j" + id;
+
+  createUser.run(id, code, Date.now());
+
+  const startParam = telegramUser.startParam;
+
+  if (startParam) {
+    const inviter = db.prepare(
+      "SELECT id FROM users WHERE referral_code = ?"
+    ).get(startParam);
+
+    if (inviter) {
+      registerReferral(id, inviter.id);
+    }
+  }
+
+  return findUser.get(id);
+}
+
+function referralCount(userId) {
+  return db.prepare(
+    "SELECT COUNT(*) AS count FROM referrals WHERE inviter_id = ?"
+  ).get(userId).count;
+}
+
+function isAdmin(userId) {
+  return ADMIN_IDS.includes(String(userId));
+}
+
+app.post("/api/referrals", auth, (req, res) => {
+  try {
+    const user = ensureUser(req.telegramUser);
+    const count = referralCount(user.id);
+
+    res.json({
+      count,
+      pendingCoins: user.pending_coins,
+      link: referralLink(user.referral_code)
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Не удалось загрузить рефералов" });
+  }
+});
+
+app.post("/api/referrals/claim", auth, (req, res) => {
+  try {
+    const user = ensureUser(req.telegramUser);
+    const count = referralCount(user.id);
+
+    const claim = db.transaction(() => {
+      const fresh = findUser.get(user.id);
+      const pending = fresh.pending_coins;
+
+      let coins = pending;
+      let shards = 0;
+      let stars = 0;
+
+      let claimed;
+      try {
+        claimed = JSON.parse(fresh.claimed_milestones);
+      } catch {
+        claimed = [];
+      }
+
+      if (count >= 5 && !claimed.includes(5)) {
+        shards += 2;
+        claimed.push(5);
+      }
+
+      if (count >= 10 && !claimed.includes(10)) {
+        coins += 5000;
+        claimed.push(10);
+      }
+
+      if (count >= 25 && !claimed.includes(25)) {
+        stars += 1;
+        claimed.push(25);
+      }
+
+      db.prepare(`
+        UPDATE users
+        SET pending_coins = 0,
+            coins = coins + ?,
+            shards = shards + ?,
+            stars = stars + ?,
+            claimed_milestones = ?
+        WHERE id = ?
+      `).run(coins, shards, stars, JSON.stringify(claimed), user.id);
+
+      return { coins, shards, stars };
+    });
+
+    res.json(claim());
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Не удалось получить награду" });
+  }
+});
+
+app.post("/api/admin/check", auth, (req, res) => {
+  if (!isAdmin(req.telegramUser.id)) {
+    return res.status(403).json({ error: "Нет доступа администратора" });
+  }
+
+  res.json({ ok: true });
+});
+
+app.post("/api/admin/grant", auth, (req, res) => {
+  if (!isAdmin(req.telegramUser.id)) {
+    return res.status(403).json({ error: "Нет доступа администратора" });
+  }
+
+  const targetId = String(req.body.targetId || "");
+  const amount = Number(req.body.amount);
+  const currency = req.body.currency;
+
+  if (!/^\d+$/.test(targetId)) {
+    return res.status(400).json({ error: "Некорректный Telegram ID" });
+  }
+
+  if (!Number.isSafeInteger(amount) || amount < 1 || amount > 1000000000) {
+    return res.status(400).json({ error: "Некорректное количество" });
+  }
+
+  if (!["coins", "shards", "stars"].includes(currency)) {
+    return res.status(400).json({ error: "Неизвестная валюта" });
+  }
+
+  const target = findUser.get(targetId);
+
+  if (!target) {
+    return res.status(404).json({ error: "Игрок ещё не зарегистрирован в игре" });
+  }
+
+  db.prepare(`UPDATE users SET ${currency} = ${currency} + ? WHERE id = ?`)
+    .run(amount, targetId);
+
+  res.json({
+    ok: true,
+    message: `Выдано ${amount} ${currency} игроку ${targetId}`
+  });
+});
+
+app.get("/health", (req, res) => {
+  res.json({ ok: true, name: "JEELY BOT 3.0" });
+});
+
+app.listen(PORT, () => {
+  console.log(`JEELY BOT server listening on port ${PORT}`);
+});

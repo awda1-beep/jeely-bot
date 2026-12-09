@@ -1,0 +1,237 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#10091d">
+  <title>JEELY BOT 3.0 — PURPLE EDITION</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+  <div class="glow glow-one"></div>
+  <div class="glow glow-two"></div>
+  <div id="particles"></div>
+
+  <header class="topbar">
+    <div>
+      <div class="brand">💜 JEELY BOT</div>
+      <div class="version">PURPLE EDITION 3.0</div>
+    </div>
+    <button class="icon-button" onclick="showPage('profile')">👤</button>
+  </header>
+
+  <main>
+    <section class="balances">
+      <div class="balance-card">
+        <span>🪙 COINS</span>
+        <strong id="coins">0</strong>
+      </div>
+      <div class="balance-card">
+        <span>💎 SHARDS</span>
+        <strong id="shards">0</strong>
+      </div>
+      <div class="balance-card star-card">
+        <span>⭐ STAR</span>
+        <strong id="stars">0</strong>
+      </div>
+    </section>
+
+    <section id="home" class="page active">
+      <div class="hero-card">
+        <div class="level-line">
+          <span id="level">Уровень 1</span>
+          <span id="prestige">Престиж: 0</span>
+        </div>
+
+        <div class="main-crystal" id="mainCrystal" onclick="tapCrystal()">
+          <div class="crystal-aura"></div>
+          <div class="crystal-icon">💜</div>
+          <div class="tap-label">TAP TO EARN</div>
+        </div>
+
+        <div class="energy-info">
+          <span>⚡ Энергия</span>
+          <span id="energyText">1000 / 1000</span>
+        </div>
+        <div class="progress-track">
+          <div id="energyBar" class="progress-fill"></div>
+        </div>
+        <div class="gain-label" id="gainLabel">+1 🪙 за клик</div>
+      </div>
+
+      <h3 class="section-heading">⚡ Улучшения</h3>
+      <div class="upgrade-grid">
+        <button class="upgrade-card" onclick="buyUpgrade('power')">
+          <span class="upgrade-icon">👆</span>
+          <strong>Сила клика</strong>
+          <small id="powerInfo">Уровень 1</small>
+          <span id="powerCost">50 🪙</span>
+        </button>
+        <button class="upgrade-card" onclick="buyUpgrade('auto')">
+          <span class="upgrade-icon">🤖</span>
+          <strong>Автодобыча</strong>
+          <small id="autoInfo">0 в секунду</small>
+          <span id="autoCost">250 🪙</span>
+        </button>
+        <button class="upgrade-card" onclick="buyUpgrade('energy')">
+          <span class="upgrade-icon">🔋</span>
+          <strong>Макс. энергия</strong>
+          <small id="energyUpgradeInfo">1000 энергии</small>
+          <span id="energyCost">500 🪙</span>
+        </button>
+      </div>
+
+      <h3 class="section-heading">🎁 Ежедневная награда</h3>
+      <div class="daily-card">
+        <div>
+          <strong>Забери свои Coins</strong>
+          <small>Кристалл скучал. И кошелёк тоже.</small>
+        </div>
+        <button id="dailyButton" class="primary-button" onclick="claimDaily()">Забрать</button>
+      </div>
+    </section>
+
+    <section id="shop" class="page">
+      <h2 class="page-title">🏪 Магазин</h2>
+      <div class="shop-tabs">
+        <button class="shop-tab active" onclick="shopCategory('skins',this)">Скины</button>
+        <button class="shop-tab" onclick="shopCategory('boosters',this)">Бустеры</button>
+        <button class="shop-tab" onclick="shopCategory('eggs',this)">Яйца</button>
+        <button class="shop-tab" onclick="shopCategory('cases',this)">Кейсы</button>
+        <button class="shop-tab" onclick="shopCategory('vip',this)">VIP</button>
+      </div>
+      <div id="shopItems" class="shop-grid"></div>
+    </section>
+
+    <section id="pets" class="page">
+      <h2 class="page-title">🐾 Питомцы</h2>
+      <div class="info-card">
+        Выбери одного активного питомца. Остальные не обижаются. Наверное.
+      </div>
+      <div id="petList" class="item-list"></div>
+    </section>
+
+    <section id="referrals" class="page">
+      <h2 class="page-title">👥 Друзья</h2>
+      <div class="referral-hero">
+        <div class="ref-big">🎁</div>
+        <h2>Приглашай друзей!</h2>
+        <p>Получай 1 000 🪙 за каждого нового подтверждённого игрока.</p>
+        <div class="ref-reward">+1 000 🪙</div>
+      </div>
+      <div class="stats-grid">
+        <div class="stat-card">
+          <small>Приглашено</small>
+          <strong id="refCount">0</strong>
+        </div>
+        <div class="stat-card">
+          <small>Ожидает награды</small>
+          <strong id="refPending">0</strong>
+        </div>
+      </div>
+      <div class="info-card">
+        <strong>Твоя ссылка</strong>
+        <div id="refLink" class="ref-link">Загрузка...</div>
+        <button class="primary-button wide-button" onclick="copyReferral()">Копировать ссылку</button>
+      </div>
+      <h3 class="section-heading">🏆 Этапы приглашений</h3>
+      <div id="milestones" class="item-list"></div>
+      <button class="secondary-button wide-button" onclick="claimReferralRewards()">Забрать награды</button>
+    </section>
+
+    <section id="info" class="page">
+      <h2 class="page-title">ℹ️ JEELY INFO</h2>
+      <div class="info-card info-entry">
+        <strong>👆 Как играть</strong>
+        <p>Тапай по кристаллу и зарабатывай Coins. Палец тренируется, кошелёк радуется.</p>
+      </div>
+      <div class="info-card info-entry">
+        <strong>🪙 Coins</strong>
+        <p>Основная валюта. Покупай улучшения, бустеры и обычные предметы. Не трать всё за один заход — кристалл не выдаёт кредит.</p>
+      </div>
+      <div class="info-card info-entry">
+        <strong>💎 Shards</strong>
+        <p>Редкая валюта для особых покупок. Береги её, как последний кусок пиццы.</p>
+      </div>
+      <div class="info-card info-entry">
+        <strong>⭐ STAR</strong>
+        <p>Легендарная валюта. Её нельзя купить за Coins или Shards. Получай её за особые достижения и события.</p>
+      </div>
+      <div class="info-card info-entry">
+        <strong>🐾 Питомцы</strong>
+        <p>Питомцы дают бонус к добыче. Выбери одного активного помощника — целая стая пока не умеет работать в смену.</p>
+      </div>
+      <div class="info-card info-entry">
+        <strong>🎨 Скины</strong>
+        <p>Меняют вид кристалла и дают бонусы. Работает бонус только надетого скина. Мода — это хорошо, но математика важнее.</p>
+      </div>
+      <div class="info-card info-entry">
+        <strong>♻️ Престиж</strong>
+        <p>Сбрасывает Coins и улучшения, но даёт постоянный бонус. Большой шаг назад — чтобы потом тапать ещё громче.</p>
+      </div>
+      <div class="info-card info-entry">
+        <strong>👥 Друзья</strong>
+        <p>Приглашай новых игроков по своей ссылке. Награды за приглашения выдаются сервером после проверки.</p>
+      </div>
+      <div class="info-card info-entry">
+        <strong>💡 Маленький совет</strong>
+        <p>Проверяй магазин, собирай ежедневную награду и не забывай про энергию. Даже кристаллам нужен отдых.</p>
+      </div>
+    </section>
+
+    <section id="profile" class="page">
+      <h2 class="page-title">👤 Профиль</h2>
+      <div class="profile-card">
+        <div class="profile-avatar">💜</div>
+        <h2 id="playerName">Игрок JEELY</h2>
+        <p id="telegramId">Telegram не подключён</p>
+      </div>
+      <div class="stats-grid">
+        <div class="stat-card"><small>Всего кликов</small><strong id="totalClicks">0</strong></div>
+        <div class="stat-card"><small>Всего заработано</small><strong id="totalEarned">0</strong></div>
+        <div class="stat-card"><small>Питомцев</small><strong id="petCount">0</strong></div>
+        <div class="stat-card"><small>Скинов</small><strong id="skinCount">1</strong></div>
+      </div>
+      <h3 class="section-heading">🌟 Активный скин</h3>
+      <div id="activeSkin" class="info-card">Обычный кристалл</div>
+      <button class="secondary-button wide-button" onclick="doPrestige()">♻️ Престиж</button>
+    </section>
+
+    <section id="admin" class="page">
+      <h2 class="page-title">👑 Админ-панель</h2>
+      <div id="adminLogin" class="info-card">
+        <p>Доступ только для администратора.</p>
+        <input id="adminPassword" type="password" placeholder="Пароль администратора">
+        <button class="primary-button wide-button" onclick="adminLogin()">Войти</button>
+        <p class="hint">В Telegram админ проверяется сервером по ID.</p>
+      </div>
+      <div id="adminTools" class="info-card hidden">
+        <strong>Выдача валюты игроку</strong>
+        <input id="adminTarget" inputmode="numeric" placeholder="Telegram ID игрока">
+        <input id="adminAmount" type="number" min="1" placeholder="Количество">
+        <select id="adminCurrency">
+          <option value="coins">🪙 Coins</option>
+          <option value="shards">💎 Shards</option>
+          <option value="stars">⭐ STAR</option>
+        </select>
+        <button class="primary-button wide-button" onclick="adminGrant()">Выдать валюту</button>
+        <button class="secondary-button wide-button" onclick="adminLogout()">Выйти</button>
+      </div>
+    </section>
+  </main>
+
+  <nav class="bottom-nav">
+    <button class="nav-item active" onclick="showPage('home',this)"><span>🏠</span><small>Главная</small></button>
+    <button class="nav-item" onclick="showPage('shop',this)"><span>🏪</span><small>Магазин</small></button>
+    <button class="nav-item" onclick="showPage('pets',this)"><span>🐾</span><small>Питомцы</small></button>
+    <button class="nav-item" onclick="showPage('referrals',this)"><span>👥</span><small>Друзья</small></button>
+    <button class="nav-item" onclick="showPage('info',this)"><span>ℹ️</span><small>Инфо</small></button>
+    <button class="nav-item" onclick="showPage('admin',this)"><span>👑</span><small>Админ</small></button>
+  </nav>
+
+  <div id="toast" class="toast"></div>
+  <script src="game.js"></script>
+</body>
+</html>
