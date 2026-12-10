@@ -1,3 +1,6 @@
+Ниже цельный `server.js`: существующие маршруты и имена (`ensureUser`, `energy_max`, `energy_updated_at`, `clickGain` и т.д.) сохранены. Колонки `max_energy` / `last_energy_at` не дублируются — в этой базе уже есть `energy_max` и `energy_updated_at`. Реген по умолчанию 1 энергия / 60 с (`ENERGY_REGEN_MS=2000` вернёт старые 2 с). Прогресс заданий берётся с сервера, не из `req.body.stats`.
+
+```javascript
 "use strict";
 
 const express = require("express");
@@ -8,7 +11,7 @@ const path = require("path");
 const app = express();
 
 const PORT = Number(process.env.PORT || 3000);
-const BOT_TOKEN = process.env.BOT_TOKEN;
+const BOT_TOKEN = String(process.env.BOT_TOKEN || "").trim();
 const BOT_USERNAME = (process.env.BOT_USERNAME || "").replace(/^@/, "");
 const APP_SHORT_NAME = process.env.APP_SHORT_NAME || "";
 const ADMIN_IDS = (process.env.ADMIN_IDS || "")
@@ -16,7 +19,12 @@ const ADMIN_IDS = (process.env.ADMIN_IDS || "")
   .map(v => v.trim())
   .filter(Boolean);
 
-const ENERGY_REGEN_MS = 2000;
+const parsedRegen = Number(process.env.ENERGY_REGEN_MS);
+const ENERGY_REGEN_MS = Number.isFinite(parsedRegen) && parsedRegen >= 1
+  ? Math.floor(parsedRegen)
+  : 60_000;
+
+const MAX_SAFE = Number.MAX_SAFE_INTEGER;
 
 if (!BOT_TOKEN) {
   throw new Error("Не задан BOT_TOKEN");
@@ -51,6 +59,7 @@ CREATE TABLE IF NOT EXISTS users (
   earned INTEGER NOT NULL DEFAULT 0,
   total_earned INTEGER NOT NULL DEFAULT 0,
   total_upgrades INTEGER NOT NULL DEFAULT 0,
+  level INTEGER NOT NULL DEFAULT 1,
   prestige INTEGER NOT NULL DEFAULT 0,
   click_power INTEGER NOT NULL DEFAULT 1,
   created_at INTEGER NOT NULL
@@ -76,40 +85,81 @@ CREATE TABLE IF NOT EXISTS player_tasks (
 `);
 
 function ensureColumn(table, name, sqlType) {
+  if (!/^[a-z_][a-z0-9_]*$/i.test(table) || !/^[a-z_][a-z0-9_]*$/i.test(name)) {
+    throw new Error("Некорректное имя таблицы или колонки");
+  }
+
   const columns = db.prepare(`PRAGMA table_info(${table})`).all();
   if (!columns.some(column => column.name === name)) {
     db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${sqlType}`);
   }
 }
 
-ensureColumn("users", "energy", "INTEGER NOT NULL DEFAULT 100");
-ensureColumn("users", "energy_max", "INTEGER NOT NULL DEFAULT 100");
-ensureColumn("users", "energy_updated_at", "INTEGER NOT NULL DEFAULT 0");
-ensureColumn("users", "clicks", "INTEGER NOT NULL DEFAULT 0");
-ensureColumn("users", "total_clicks", "INTEGER NOT NULL DEFAULT 0");
-ensureColumn("users", "earned", "INTEGER NOT NULL DEFAULT 0");
-ensureColumn("users", "total_earned", "INTEGER NOT NULL DEFAULT 0");
-ensureColumn("users", "total_upgrades", "INTEGER NOT NULL DEFAULT 0");
-ensureColumn("users", "prestige", "INTEGER NOT NULL DEFAULT 0");
-ensureColumn("users", "click_power", "INTEGER NOT NULL DEFAULT 1");
+const USER_COLUMN_MIGRATIONS = [
+  ["referred_by", "TEXT"],
+  ["pending_coins", "INTEGER NOT NULL DEFAULT 0"],
+  ["coins", "INTEGER NOT NULL DEFAULT 0"],
+  ["shards", "INTEGER NOT NULL DEFAULT 0"],
+  ["stars", "INTEGER NOT NULL DEFAULT 0"],
+  ["claimed_milestones", "TEXT NOT NULL DEFAULT '[]'"],
+  ["energy", "INTEGER NOT NULL DEFAULT 100"],
+  ["energy_max", "INTEGER NOT NULL DEFAULT 100"],
+  ["energy_updated_at", "INTEGER NOT NULL DEFAULT 0"],
+  ["clicks", "INTEGER NOT NULL DEFAULT 0"],
+  ["total_clicks", "INTEGER NOT NULL DEFAULT 0"],
+  ["earned", "INTEGER NOT NULL DEFAULT 0"],
+  ["total_earned", "INTEGER NOT NULL DEFAULT 0"],
+  ["total_upgrades", "INTEGER NOT NULL DEFAULT 0"],
+  ["level", "INTEGER NOT NULL DEFAULT 1"],
+  ["prestige", "INTEGER NOT NULL DEFAULT 0"],
+  ["click_power", "INTEGER NOT NULL DEFAULT 1"],
+  ["created_at", "INTEGER NOT NULL DEFAULT 0"]
+];
+
+for (const [name, sqlType] of USER_COLUMN_MIGRATIONS) {
+  ensureColumn("users", name, sqlType);
+}
+
+function toInt(value, { min = 0, max = MAX_SAFE, fallback = 0 } = {}) {
+  const n = Math.floor(Number(value));
+  if (!Number.isFinite(n) || !Number.isSafeInteger(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+function parseMilestones(raw) {
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map(v => toInt(v, { min: 0, fallback: -1 }))
+      .filter(v => v >= 0);
+  } catch {
+    return [];
+  }
+}
 
 function verifyTelegramInitData(initData) {
   if (!initData || typeof initData !== "string") {
     throw new Error("Нет данных Telegram");
   }
 
+  if (initData.length > 4096) {
+    throw new Error("Данные Telegram слишком длинные");
+  }
+
   const params = new URLSearchParams(initData);
   const receivedHash = params.get("hash");
 
-  if (!receivedHash) {
+  if (!receivedHash || !/^[0-9a-f]{64}$/i.test(receivedHash)) {
     throw new Error("Отсутствует подпись Telegram");
   }
 
   const authDate = Number(params.get("auth_date"));
+  const nowSec = Math.floor(Date.now() / 1000);
 
   if (!Number.isFinite(authDate) ||
-      Math.floor(Date.now() / 1000) - authDate > 86400 ||
-      authDate > Math.floor(Date.now() / 1000) + 60) {
+      nowSec - authDate > 86400 ||
+      authDate > nowSec + 60) {
     throw new Error("Данные Telegram устарели или некорректны");
   }
 
@@ -156,8 +206,13 @@ function verifyTelegramInitData(initData) {
     throw new Error("Не найден Telegram ID");
   }
 
+  const id = String(user.id);
+  if (!/^\d+$/.test(id)) {
+    throw new Error("Некорректный Telegram ID");
+  }
+
   return {
-    id: String(user.id),
+    id,
     startParam: params.get("start_param") || ""
   };
 }
@@ -233,13 +288,20 @@ function ensureUser(telegramUser) {
     }
   }
 
-  return findUser.get(id);
+  const user = findUser.get(id);
+  if (!user) {
+    const error = new Error("Пользователь не найден");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  return user;
 }
 
 function referralCount(userId) {
-  return db.prepare(
+  return toInt(db.prepare(
     "SELECT COUNT(*) AS count FROM referrals WHERE inviter_id = ?"
-  ).get(userId).count;
+  ).get(userId).count);
 }
 
 function isAdmin(userId) {
@@ -247,15 +309,15 @@ function isAdmin(userId) {
 }
 
 function clickGain(user) {
-  const power = Math.max(1, Math.floor(Number(user.click_power) || 1));
-  const prestige = Math.max(0, Math.floor(Number(user.prestige) || 0));
+  const power = Math.max(1, toInt(user.click_power, { min: 1, fallback: 1 }));
+  const prestige = toInt(user.prestige);
   return Math.max(1, Math.floor(power * (1 + prestige * 0.1)));
 }
 
 function regenEnergyFields(user, now = Date.now()) {
-  let energy = Math.max(0, Math.floor(Number(user.energy) || 0));
-  const energyMax = Math.max(1, Math.floor(Number(user.energy_max) || 100));
-  let updatedAt = Math.max(0, Math.floor(Number(user.energy_updated_at) || 0));
+  let energy = toInt(user.energy);
+  const energyMax = Math.max(1, toInt(user.energy_max, { min: 1, fallback: 100 }));
+  let updatedAt = toInt(user.energy_updated_at);
 
   if (!updatedAt) {
     return { energy: Math.min(energy, energyMax), energy_updated_at: now };
@@ -265,7 +327,8 @@ function regenEnergyFields(user, now = Date.now()) {
     return { energy: energyMax, energy_updated_at: now };
   }
 
-  const gained = Math.floor((now - updatedAt) / ENERGY_REGEN_MS);
+  const elapsed = Math.max(0, now - updatedAt);
+  const gained = Math.floor(elapsed / ENERGY_REGEN_MS);
   if (gained <= 0) {
     return { energy, energy_updated_at: updatedAt };
   }
@@ -280,7 +343,7 @@ function regenEnergyFields(user, now = Date.now()) {
   };
 }
 
-function applyEnergyRegen(userId) {
+const applyEnergyRegenTx = db.transaction(userId => {
   const user = findUser.get(userId);
   if (!user) return null;
 
@@ -296,25 +359,48 @@ function applyEnergyRegen(userId) {
   }
 
   return findUser.get(userId);
+});
+
+function applyEnergyRegen(userId) {
+  return applyEnergyRegenTx(userId);
 }
 
 function publicState(user) {
   return {
-    coins: user.coins,
-    shards: user.shards,
-    stars: user.stars,
-    energy: user.energy,
-    energyMax: user.energy_max,
-    clicks: user.clicks,
-    totalClicks: user.total_clicks,
-    earned: user.earned,
-    totalEarned: user.total_earned,
-    totalUpgrades: user.total_upgrades,
-    prestige: user.prestige,
-    clickPower: user.click_power,
-    pendingCoins: user.pending_coins
+    coins: toInt(user.coins),
+    shards: toInt(user.shards),
+    stars: toInt(user.stars),
+    energy: toInt(user.energy),
+    energyMax: Math.max(1, toInt(user.energy_max, { min: 1, fallback: 100 })),
+    clicks: toInt(user.clicks),
+    totalClicks: toInt(user.total_clicks),
+    earned: toInt(user.earned),
+    totalEarned: toInt(user.total_earned),
+    totalUpgrades: toInt(user.total_upgrades),
+    level: Math.max(1, toInt(user.level, { min: 1, fallback: 1 })),
+    prestige: toInt(user.prestige),
+    clickPower: Math.max(1, toInt(user.click_power, { min: 1, fallback: 1 })),
+    pendingCoins: toInt(user.pending_coins)
   };
 }
+
+const persistEnergyStmt = db.prepare(`
+  UPDATE users
+  SET energy = ?, energy_updated_at = ?
+  WHERE id = ?
+`);
+
+const clickUpdateStmt = db.prepare(`
+  UPDATE users
+  SET energy = ?,
+      energy_updated_at = ?,
+      coins = coins + ?,
+      clicks = clicks + 1,
+      total_clicks = total_clicks + 1,
+      earned = earned + ?,
+      total_earned = total_earned + ?
+  WHERE id = ? AND energy >= 1
+`);
 
 const clickTransaction = db.transaction(userId => {
   const now = Date.now();
@@ -331,11 +417,7 @@ const clickTransaction = db.transaction(userId => {
   user.energy_updated_at = regen.energy_updated_at;
 
   if (user.energy < 1) {
-    db.prepare(`
-      UPDATE users
-      SET energy = ?, energy_updated_at = ?
-      WHERE id = ?
-    `).run(user.energy, user.energy_updated_at, user.id);
+    persistEnergyStmt.run(user.energy, user.energy_updated_at, user.id);
 
     const error = new Error("Недостаточно энергии");
     error.statusCode = 400;
@@ -350,17 +432,24 @@ const clickTransaction = db.transaction(userId => {
   const newEnergy = user.energy - 1;
   const energyUpdatedAt = user.energy >= user.energy_max ? now : user.energy_updated_at;
 
-  db.prepare(`
-    UPDATE users
-    SET energy = ?,
-        energy_updated_at = ?,
-        coins = coins + ?,
-        clicks = clicks + 1,
-        total_clicks = total_clicks + 1,
-        earned = earned + ?,
-        total_earned = total_earned + ?
-    WHERE id = ? AND energy >= 1
-  `).run(newEnergy, energyUpdatedAt, gain, gain, gain, user.id);
+  const info = clickUpdateStmt.run(
+    newEnergy,
+    energyUpdatedAt,
+    gain,
+    gain,
+    gain,
+    user.id
+  );
+
+  if (info.changes !== 1) {
+    const error = new Error("Недостаточно энергии");
+    error.statusCode = 400;
+    error.payload = {
+      error: "Недостаточно энергии",
+      state: publicState(findUser.get(user.id))
+    };
+    throw error;
+  }
 
   return {
     gain,
@@ -373,11 +462,19 @@ app.post("/api/game/state", auth, (req, res) => {
     const user = ensureUser(req.telegramUser);
     const fresh = applyEnergyRegen(user.id);
 
+    if (!fresh) {
+      return res.status(404).json({ error: "Пользователь не найден" });
+    }
+
     res.json({
       ok: true,
       state: publicState(fresh)
     });
   } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ error: error.message });
+    }
+
     console.error(error);
     res.status(500).json({ error: "Не удалось загрузить состояние игры" });
   }
@@ -425,22 +522,22 @@ app.post("/api/referrals", auth, (req, res) => {
 app.post("/api/referrals/claim", auth, (req, res) => {
   try {
     const user = ensureUser(req.telegramUser);
-    const count = referralCount(user.id);
 
     const claim = db.transaction(() => {
       const fresh = findUser.get(user.id);
-      const pending = fresh.pending_coins;
+      if (!fresh) {
+        const error = new Error("Пользователь не найден");
+        error.statusCode = 404;
+        throw error;
+      }
+
+      const count = referralCount(fresh.id);
+      const pending = toInt(fresh.pending_coins);
 
       let coins = pending;
       let shards = 0;
       let stars = 0;
-
-      let claimed;
-      try {
-        claimed = JSON.parse(fresh.claimed_milestones);
-      } catch {
-        claimed = [];
-      }
+      const claimed = parseMilestones(fresh.claimed_milestones);
 
       if (count >= 5 && !claimed.includes(5)) {
         shards += 2;
@@ -472,6 +569,10 @@ app.post("/api/referrals/claim", auth, (req, res) => {
 
     res.json(claim());
   } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ error: error.message });
+    }
+
     console.error(error);
     res.status(500).json({ error: "Не удалось получить награду" });
   }
@@ -490,6 +591,8 @@ const TASKS = {
   hard_level: { target: 50, reward: 2, currency: "stars" },
   hard_prestige: { target: 10, reward: 3, currency: "stars" }
 };
+
+const TASK_CURRENCIES = new Set(["coins", "shards", "stars"]);
 
 app.post("/api/tasks", auth, (req, res) => {
   try {
@@ -511,21 +614,17 @@ app.post("/api/tasks", auth, (req, res) => {
 app.post("/api/tasks/progress", auth, (req, res) => {
   try {
     const user = ensureUser(req.telegramUser);
-    const stats = req.body.stats || {};
-
-    const safeNumber = value =>
-      Math.max(0, Math.floor(Number(value) || 0));
 
     const progressValues = {
-      easy_clicks: safeNumber(stats.totalClicks),
-      easy_earned: safeNumber(stats.totalEarned),
-      easy_upgrade: safeNumber(stats.totalUpgrades),
-      medium_clicks: safeNumber(stats.totalClicks),
-      medium_level: safeNumber(stats.level),
-      medium_referrals: Math.max(0, referralCount(user.id)),
-      hard_clicks: safeNumber(stats.totalClicks),
-      hard_level: safeNumber(stats.level),
-      hard_prestige: safeNumber(stats.prestige)
+      easy_clicks: toInt(user.total_clicks),
+      easy_earned: toInt(user.total_earned),
+      easy_upgrade: toInt(user.total_upgrades),
+      medium_clicks: toInt(user.total_clicks),
+      medium_level: toInt(user.level, { min: 0, fallback: 1 }),
+      medium_referrals: referralCount(user.id),
+      hard_clicks: toInt(user.total_clicks),
+      hard_level: toInt(user.level, { min: 0, fallback: 1 }),
+      hard_prestige: toInt(user.prestige)
     };
 
     const updateTask = db.prepare(`
@@ -570,7 +669,7 @@ app.post("/api/tasks/claim", auth, (req, res) => {
     const taskId = String(req.body.taskId || "");
     const task = TASKS[taskId];
 
-    if (!task) {
+    if (!task || !TASK_CURRENCIES.has(task.currency)) {
       return res.status(400).json({ error: "Неизвестное задание" });
     }
 
@@ -635,19 +734,34 @@ app.post("/api/admin/grant", auth, (req, res) => {
     return res.status(400).json({ error: "Неизвестная валюта" });
   }
 
-  const target = findUser.get(targetId);
+  try {
+    const grant = db.transaction(() => {
+      const target = findUser.get(targetId);
 
-  if (!target) {
-    return res.status(404).json({ error: "Игрок ещё не зарегистрирован в игре" });
+      if (!target) {
+        const error = new Error("Игрок ещё не зарегистрирован в игре");
+        error.statusCode = 404;
+        throw error;
+      }
+
+      db.prepare(`UPDATE users SET ${currency} = ${currency} + ? WHERE id = ?`)
+        .run(amount, targetId);
+
+      return {
+        ok: true,
+        message: `Выдано ${amount} ${currency} игроку ${targetId}`
+      };
+    });
+
+    res.json(grant());
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ error: error.message });
+    }
+
+    console.error(error);
+    res.status(500).json({ error: "Не удалось выдать награду" });
   }
-
-  db.prepare(`UPDATE users SET ${currency} = ${currency} + ? WHERE id = ?`)
-    .run(amount, targetId);
-
-  res.json({
-    ok: true,
-    message: `Выдано ${amount} ${currency} игроку ${targetId}`
-  });
 });
 
 app.get("/health", (req, res) => {
@@ -657,3 +771,4 @@ app.get("/health", (req, res) => {
 app.listen(PORT, () => {
   console.log(`JEELY BOT server listening on port ${PORT}`);
 });
+```
