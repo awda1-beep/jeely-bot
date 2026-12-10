@@ -567,7 +567,17 @@ async function api(path, payload = {}) {
   if (!response.ok) throw new Error(data.error || "Ошибка сервера");
   return data;
 }
+async function loadTasks() {
+  try {
+    const data = await api("/api/tasks");
+    const tasks = data.tasks || [];
 
+    console.log("Задания загружены:", tasks);
+
+  } catch (error) {
+    console.error("Ошибка загрузки заданий:", error);
+  }
+}
 async function loadReferrals() {
   try {
     const data = await api("/api/referrals");
