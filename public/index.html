@@ -222,16 +222,33 @@
     </section>
   </main>
 
-  <nav class="bottom-nav">
-    <button class="nav-item active" onclick="showPage('home',this)"><span>🏠</span><small>Главная</small></button>
-    <button class="nav-item" onclick="showPage('shop',this)"><span>🏪</span><small>Магазин</small></button>
-    <button class="nav-item" onclick="showPage('pets',this)"><span>🐾</span><small>Питомцы</small></button>
-    <button class="nav-item" onclick="showPage('referrals',this)"><span>👥</span><small>Друзья</small></button>
-    <button class="nav-item" onclick="showPage('info',this)"><span>ℹ️</span><small>Инфо</small></button>
-    <button class="nav-item" onclick="showPage('admin',this)"><span>👑</span><small>Админ</small></button>
-  </nav>
+ <nav class="bottom-nav">
+  <button class="nav-item active" onclick="showPage('home',this)">
+    <span>🏠</span><small>Главная</small>
+  </button>
 
-  <div id="toast" class="toast"></div>
-  <script src="game.js"></script>
+  <button class="nav-item" onclick="showPage('shop',this)">
+    <span>🏪</span><small>Магазин</small>
+  </button>
+
+  <button class="nav-item" onclick="showPage('pets',this)">
+    <span>🐾</span><small>Питомцы</small>
+  </button>
+
+  <button class="nav-item" onclick="showPage('referrals',this)">
+    <span>👥</span><small>Друзья</small>
+  </button>
+
+  <button class="nav-item" onclick="showPage('info',this)">
+    <span>ℹ️</span><small>Инфо</small>
+  </button>
+
+  <button id="adminTab" class="nav-item hidden" onclick="showPage('admin',this)">
+    <span>👑</span><small>Админ</small>
+  </button>
+</nav>
+
+<div id="toast" class="toast"></div>
+<script src="game.js"></script>
 </body>
 </html>
