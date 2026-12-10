@@ -16,6 +16,9 @@ const SAVE_KEY = "jeelySave";
 
 const DEFAULT = {
   coins: 0,
+  totalClicks: 0,
+  totalEarned: 0,
+  totalUpgrades: 0,
   shards: 0,
   stars: 0,
   earned: 0,
@@ -154,7 +157,7 @@ function skinBonus(type) {
     case "cosmic":
     case "star": return type === "click" || type === "auto" ? (game.skin === "star" ? 0.30 : 0.15) : 0;
     case "golden": return 0.25;
-    default: return 0;
+default: return 0;
   }
 }
 
@@ -166,6 +169,7 @@ function addCoins(amount) {
   const value = Math.max(0, Math.floor(amount));
   game.coins += value;
   game.earned += value;
+  game.totalEarned += value;
 }
 
 function spend(currency, amount) {
@@ -179,7 +183,7 @@ function spend(currency, amount) {
 }
 
 function showPage(id, button) {
-    if (id === "admin" && !isAdmin()) {
+  if (id === "admin" && !isAdmin()) {
     toast("⛔ Доступ запрещён!");
     return;
   }
@@ -265,7 +269,8 @@ function tapCrystal() {
 
   game.energy -= 1;
   game.clicks++;
-
+game.totalClicks++;
+  
   let gain = game.power * multiplier("click");
   if (Date.now() < activeBoostUntil) gain *= 2;
 
@@ -301,7 +306,8 @@ function buyUpgrade(type) {
   } else {
     return;
   }
-
+game.totalUpgrades++;
+  
   toast("⚡ Улучшение куплено!");
   render();
   save();
