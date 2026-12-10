@@ -1,4 +1,3 @@
-
 "use strict";
 
 const express = require("express");
@@ -17,6 +16,8 @@ const ADMIN_IDS = (process.env.ADMIN_IDS || "")
   .map(v => v.trim())
   .filter(Boolean);
 
+const ENERGY_REGEN_MS = 2000;
+
 if (!BOT_TOKEN) {
   throw new Error("Не задан BOT_TOKEN");
 }
@@ -30,42 +31,69 @@ app.use(express.static(path.join(__dirname, "public")));
 
 const db = new Database(path.join(__dirname, "jeely.sqlite"));
 db.pragma("journal_mode = WAL");
-
+db.pragma("foreign_keys = ON");
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS users (
-id TEXT PRIMARY KEY,
-referral_code TEXT UNIQUE NOT NULL,
-referred_by TEXT,
-pending_coins INTEGER NOT NULL DEFAULT 0,
-coins INTEGER NOT NULL DEFAULT 0,
-shards INTEGER NOT NULL DEFAULT 0,
-stars INTEGER NOT NULL DEFAULT 0,
-claimed_milestones TEXT NOT NULL DEFAULT '[]',
-created_at INTEGER NOT NULL
+  id TEXT PRIMARY KEY,
+  referral_code TEXT UNIQUE NOT NULL,
+  referred_by TEXT,
+  pending_coins INTEGER NOT NULL DEFAULT 0,
+  coins INTEGER NOT NULL DEFAULT 0,
+  shards INTEGER NOT NULL DEFAULT 0,
+  stars INTEGER NOT NULL DEFAULT 0,
+  claimed_milestones TEXT NOT NULL DEFAULT '[]',
+  energy INTEGER NOT NULL DEFAULT 100,
+  energy_max INTEGER NOT NULL DEFAULT 100,
+  energy_updated_at INTEGER NOT NULL DEFAULT 0,
+  clicks INTEGER NOT NULL DEFAULT 0,
+  total_clicks INTEGER NOT NULL DEFAULT 0,
+  earned INTEGER NOT NULL DEFAULT 0,
+  total_earned INTEGER NOT NULL DEFAULT 0,
+  total_upgrades INTEGER NOT NULL DEFAULT 0,
+  prestige INTEGER NOT NULL DEFAULT 0,
+  click_power INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS referrals (
-id INTEGER PRIMARY KEY AUTOINCREMENT,
-inviter_id TEXT NOT NULL,
-invited_id TEXT NOT NULL UNIQUE,
-created_at INTEGER NOT NULL
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  inviter_id TEXT NOT NULL,
+  invited_id TEXT NOT NULL UNIQUE,
+  created_at INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS player_tasks (
-user_id TEXT NOT NULL,
-task_id TEXT NOT NULL,
-progress INTEGER NOT NULL DEFAULT 0,
-completed INTEGER NOT NULL DEFAULT 0,
-claimed INTEGER NOT NULL DEFAULT 0,
-updated_at INTEGER NOT NULL,
-PRIMARY KEY (user_id, task_id),
-FOREIGN KEY (user_id) REFERENCES users(id)
+  user_id TEXT NOT NULL,
+  task_id TEXT NOT NULL,
+  progress INTEGER NOT NULL DEFAULT 0,
+  completed INTEGER NOT NULL DEFAULT 0,
+  claimed INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, task_id),
+  FOREIGN KEY (user_id) REFERENCES users(id)
 );
 `);
 
-function verifyTelegramInitData(initData)
- {
+function ensureColumn(table, name, sqlType) {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all();
+  if (!columns.some(column => column.name === name)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${sqlType}`);
+  }
+}
+
+ensureColumn("users", "energy", "INTEGER NOT NULL DEFAULT 100");
+ensureColumn("users", "energy_max", "INTEGER NOT NULL DEFAULT 100");
+ensureColumn("users", "energy_updated_at", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("users", "clicks", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("users", "total_clicks", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("users", "earned", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("users", "total_earned", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("users", "total_upgrades", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("users", "prestige", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("users", "click_power", "INTEGER NOT NULL DEFAULT 1");
+
+function verifyTelegramInitData(initData) {
   if (!initData || typeof initData !== "string") {
     throw new Error("Нет данных Telegram");
   }
@@ -117,9 +145,16 @@ function verifyTelegramInitData(initData)
   const userText = params.get("user");
   if (!userText) throw new Error("Telegram не передал пользователя");
 
-  const user = JSON.parse(userText);
+  let user;
+  try {
+    user = JSON.parse(userText);
+  } catch {
+    throw new Error("Некорректные данные пользователя Telegram");
+  }
 
-  if (!user.id) throw new Error("Не найден Telegram ID");
+  if (!user || !user.id) {
+    throw new Error("Не найден Telegram ID");
+  }
 
   return {
     id: String(user.id),
@@ -210,6 +245,166 @@ function referralCount(userId) {
 function isAdmin(userId) {
   return ADMIN_IDS.includes(String(userId));
 }
+
+function clickGain(user) {
+  const power = Math.max(1, Math.floor(Number(user.click_power) || 1));
+  const prestige = Math.max(0, Math.floor(Number(user.prestige) || 0));
+  return Math.max(1, Math.floor(power * (1 + prestige * 0.1)));
+}
+
+function regenEnergyFields(user, now = Date.now()) {
+  let energy = Math.max(0, Math.floor(Number(user.energy) || 0));
+  const energyMax = Math.max(1, Math.floor(Number(user.energy_max) || 100));
+  let updatedAt = Math.max(0, Math.floor(Number(user.energy_updated_at) || 0));
+
+  if (!updatedAt) {
+    return { energy: Math.min(energy, energyMax), energy_updated_at: now };
+  }
+
+  if (energy >= energyMax) {
+    return { energy: energyMax, energy_updated_at: now };
+  }
+
+  const gained = Math.floor((now - updatedAt) / ENERGY_REGEN_MS);
+  if (gained <= 0) {
+    return { energy, energy_updated_at: updatedAt };
+  }
+
+  energy = Math.min(energyMax, energy + gained);
+
+  return {
+    energy,
+    energy_updated_at: energy >= energyMax
+      ? now
+      : updatedAt + gained * ENERGY_REGEN_MS
+  };
+}
+
+function applyEnergyRegen(userId) {
+  const user = findUser.get(userId);
+  if (!user) return null;
+
+  const now = Date.now();
+  const next = regenEnergyFields(user, now);
+
+  if (next.energy !== user.energy || next.energy_updated_at !== user.energy_updated_at) {
+    db.prepare(`
+      UPDATE users
+      SET energy = ?, energy_updated_at = ?
+      WHERE id = ?
+    `).run(next.energy, next.energy_updated_at, userId);
+  }
+
+  return findUser.get(userId);
+}
+
+function publicState(user) {
+  return {
+    coins: user.coins,
+    shards: user.shards,
+    stars: user.stars,
+    energy: user.energy,
+    energyMax: user.energy_max,
+    clicks: user.clicks,
+    totalClicks: user.total_clicks,
+    earned: user.earned,
+    totalEarned: user.total_earned,
+    totalUpgrades: user.total_upgrades,
+    prestige: user.prestige,
+    clickPower: user.click_power,
+    pendingCoins: user.pending_coins
+  };
+}
+
+const clickTransaction = db.transaction(userId => {
+  const now = Date.now();
+  const user = findUser.get(userId);
+
+  if (!user) {
+    const error = new Error("Пользователь не найден");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const regen = regenEnergyFields(user, now);
+  user.energy = regen.energy;
+  user.energy_updated_at = regen.energy_updated_at;
+
+  if (user.energy < 1) {
+    db.prepare(`
+      UPDATE users
+      SET energy = ?, energy_updated_at = ?
+      WHERE id = ?
+    `).run(user.energy, user.energy_updated_at, user.id);
+
+    const error = new Error("Недостаточно энергии");
+    error.statusCode = 400;
+    error.payload = {
+      error: "Недостаточно энергии",
+      state: publicState(findUser.get(user.id))
+    };
+    throw error;
+  }
+
+  const gain = clickGain(user);
+  const newEnergy = user.energy - 1;
+  const energyUpdatedAt = user.energy >= user.energy_max ? now : user.energy_updated_at;
+
+  db.prepare(`
+    UPDATE users
+    SET energy = ?,
+        energy_updated_at = ?,
+        coins = coins + ?,
+        clicks = clicks + 1,
+        total_clicks = total_clicks + 1,
+        earned = earned + ?,
+        total_earned = total_earned + ?
+    WHERE id = ? AND energy >= 1
+  `).run(newEnergy, energyUpdatedAt, gain, gain, gain, user.id);
+
+  return {
+    gain,
+    state: publicState(findUser.get(user.id))
+  };
+});
+
+app.post("/api/game/state", auth, (req, res) => {
+  try {
+    const user = ensureUser(req.telegramUser);
+    const fresh = applyEnergyRegen(user.id);
+
+    res.json({
+      ok: true,
+      state: publicState(fresh)
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Не удалось загрузить состояние игры" });
+  }
+});
+
+app.post("/api/game/click", auth, (req, res) => {
+  try {
+    ensureUser(req.telegramUser);
+    const result = clickTransaction(req.telegramUser.id);
+
+    res.json({
+      ok: true,
+      ...result
+    });
+  } catch (error) {
+    if (error.payload) {
+      return res.status(error.statusCode || 400).json(error.payload);
+    }
+
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ error: error.message });
+    }
+
+    console.error(error);
+    res.status(500).json({ error: "Не удалось обработать клик" });
+  }
+});
 
 app.post("/api/referrals", auth, (req, res) => {
   try {
@@ -366,48 +561,6 @@ app.post("/api/tasks/progress", auth, (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: "Не удалось сохранить прогресс" });
-  }
-});
-
-app.post("/api/tasks/claim", auth, (req, res) => {
-  try {
-    const user = ensureUser(req.telegramUser);
-    const taskId = String(req.body.taskId || "");
-    const task = TASKS[taskId];
-
-    if (!task) {
-      return res.status(400).json({ error: "Неизвестное задание" });
-    }
-
-    const result = db.transaction(() => {
-      const row = db.prepare(`
-        SELECT completed, claimed
-        FROM player_tasks
-        WHERE user_id = ? AND task_id = ?
-      `).get(user.id, taskId);
-
-      if (!row || !row.completed || row.claimed) {
-        throw new Error("Задание ещё не выполнено или награда уже получена");
-      }
-
-      db.prepare(`
-        UPDATE player_tasks
-        SET claimed = 1, updated_at = ?
-        WHERE user_id = ? AND task_id = ?
-      `).run(Date.now(), user.id, taskId);
-
-      db.prepare(`
-        UPDATE users
-        SET ${task.currency} = ${task.currency} + ?
-        WHERE id = ?
-      `).run(task.reward, user.id);
-
-      return { reward: task.reward, currency: task.currency };
-    })();
-
-    res.json(result);
-  } catch (error) {
-    res.status(400).json({ error: error.message });
   }
 });
 
