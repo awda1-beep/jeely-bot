@@ -1,4 +1,3 @@
-
 "use strict";
 
 const tg = window.Telegram?.WebApp;
@@ -59,6 +58,8 @@ let activeBoostUntil = 0;
 let currentCategory = "skins";
 let adminAuthorized = false;
 let referralLink = "";
+let tapBusy = false;
+let lastServerGain = 0;
 
 game.coins = Math.max(0, Number(game.coins) || 0);
 game.shards = Math.max(0, Number(game.shards) || 0);
@@ -157,7 +158,7 @@ function skinBonus(type) {
     case "cosmic":
     case "star": return type === "click" || type === "auto" ? (game.skin === "star" ? 0.30 : 0.15) : 0;
     case "golden": return 0.25;
-default: return 0;
+    default: return 0;
   }
 }
 
@@ -235,6 +236,41 @@ async function syncTaskProgress() {
   }
 }
 
+function num(value, fallback = 0) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function applyServerState(state) {
+  if (!state || typeof state !== "object") return;
+
+  if (state.coins != null) game.coins = Math.max(0, num(state.coins));
+  if (state.shards != null) game.shards = Math.max(0, num(state.shards));
+  if (state.stars != null) game.stars = Math.max(0, num(state.stars));
+  if (state.energy != null) game.energy = Math.max(0, num(state.energy));
+  if (state.maxEnergy != null) game.maxEnergy = Math.max(1, num(state.maxEnergy, game.maxEnergy));
+  if (state.totalClicks != null) game.totalClicks = Math.max(0, num(state.totalClicks));
+  if (state.totalEarned != null) game.totalEarned = Math.max(0, num(state.totalEarned));
+  if (state.totalUpgrades != null) game.totalUpgrades = Math.max(0, num(state.totalUpgrades));
+  if (state.prestige != null) game.prestige = Math.max(0, num(state.prestige));
+  if (state.clicks != null) game.clicks = Math.max(0, num(state.clicks));
+  if (state.earned != null) game.earned = Math.max(0, num(state.earned));
+
+  game.energy = Math.min(game.energy, game.maxEnergy);
+}
+
+async function loadServerState() {
+  try {
+    const data = await api("/api/game/state");
+    applyServerState(data.state || data);
+    if (data.gain != null) lastServerGain = Math.max(0, num(data.gain));
+    render();
+    save();
+  } catch (error) {
+    console.error("Не удалось загрузить серверное состояние:", error);
+  }
+}
+
 function render() {
   $("coins").textContent = fmt(game.coins);
   $("shards").textContent = fmt(game.shards);
@@ -246,8 +282,8 @@ function render() {
   $("energyText").textContent = `${Math.floor(game.energy)} / ${game.maxEnergy}`;
   $("energyBar").style.width = `${100 * game.energy / game.maxEnergy}%`;
 
-  let clickGain = Math.floor(game.power * multiplier("click"));
-  if (Date.now() < activeBoostUntil) clickGain *= 2;
+  let clickGain = lastServerGain || Math.floor(game.power * multiplier("click"));
+  if (!lastServerGain && Date.now() < activeBoostUntil) clickGain *= 2;
   $("gainLabel").textContent = `+${fmt(clickGain)} 🪙 за клик`;
 
   $("powerInfo").textContent = "Уровень " + game.power;
@@ -279,7 +315,6 @@ function render() {
   syncTaskProgress();
 }
 
-
 function showFloatingGain(gain) {
   const crystal = document.getElementById("mainCrystal");
   if (!crystal) return;
@@ -296,7 +331,7 @@ function showFloatingGain(gain) {
   setTimeout(() => popup.remove(), 900);
 }
 
-function tapCrystal() {
+function localTapCrystal() {
   if (game.energy < 1) {
     toast("⚡ Энергия закончилась!");
     return;
@@ -304,8 +339,8 @@ function tapCrystal() {
 
   game.energy -= 1;
   game.clicks++;
-game.totalClicks++;
-  
+  game.totalClicks++;
+
   let gain = game.power * multiplier("click");
   if (Date.now() < activeBoostUntil) gain *= 2;
 
@@ -315,14 +350,47 @@ game.totalClicks++;
   }
 
   gain = Math.max(1, Math.floor(gain));
+  lastServerGain = 0;
   addCoins(gain);
-
   showFloatingGain(gain);
-
   render();
   save();
 }
 
+async function tapCrystal() {
+  if (tapBusy) return;
+
+  if (!tg?.initData) {
+    localTapCrystal();
+    return;
+  }
+
+  tapBusy = true;
+
+  try {
+    const data = await api("/api/game/click");
+    applyServerState(data.state || data);
+
+    const gain = Math.max(1, Math.floor(num(data.gain, 1)));
+    lastServerGain = gain;
+    showFloatingGain(gain);
+
+    if (data.critical) toast("💥 Критический клик!");
+
+    render();
+    save();
+  } catch (error) {
+    const message = String(error.message || "Ошибка сервера");
+    if (/энерг/i.test(message) || /energy/i.test(message)) {
+      toast(message.includes("⚡") ? message : "⚡ Энергия закончилась!");
+    } else {
+      console.error("Серверный клик недоступен, локальный режим:", error);
+      localTapCrystal();
+    }
+  } finally {
+    tapBusy = false;
+  }
+}
 
 function buyUpgrade(type) {
   if (type === "power") {
@@ -341,8 +409,8 @@ function buyUpgrade(type) {
   } else {
     return;
   }
-game.totalUpgrades++;
-  
+  game.totalUpgrades++;
+
   toast("⚡ Улучшение куплено!");
   render();
   save();
@@ -603,7 +671,6 @@ async function api(path, payload = {}) {
   return data;
 }
 
-
 async function loadTasks() {
   const taskGroups = {
     easy: $("easyTasks"),
@@ -764,10 +831,11 @@ async function claimReferralRewards() {
   }
 }
 
-async function adminLogin() {   if (!isAdmin()) {
+async function adminLogin() {
+  if (!isAdmin()) {
     toast("⛔ У тебя нет доступа!");
     return;
-  } 
+  }
   if (!tg?.initData) {
     toast("Админ-панель работает через Telegram");
     return;
@@ -802,8 +870,8 @@ function adminSelectCurrency(currency) {
 
 async function adminGrant() {
   if (!isAdmin() || !adminAuthorized) {
-  return toast("⛔ Нет доступа!");
-}
+    return toast("⛔ Нет доступа!");
+  }
 
   const target = $("adminTarget").value.trim();
   const amount = Math.floor(Number($("adminAmount").value));
@@ -853,10 +921,11 @@ function tick() {
   render();
 }
 
-function init() {   const adminTab = $("adminTab");
+function init() {
+  const adminTab = $("adminTab");
 
   if (adminTab) {
-    adminTab.classList.toggle ("hidden", !isAdmin());
+    adminTab.classList.toggle("hidden", !isAdmin());
   }
   const elapsed = Math.max(0, Math.floor((Date.now() - (game.lastSave || Date.now())) / 1000));
   game.energy = Math.min(game.maxEnergy, game.energy + elapsed);
@@ -867,8 +936,9 @@ function init() {   const adminTab = $("adminTab");
     // Реферальный код передаётся серверу при первом запросе /api/referrals.
   }
 
+  loadServerState();
   loadReferrals();
-                 loadTasks();
+  loadTasks();
   setInterval(tick, 1000);
   setInterval(save, 5000);
   console.log("JEELY BOT 3.0 PURPLE EDITION ready");
