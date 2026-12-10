@@ -677,7 +677,6 @@ function adminLogout() {
   adminAuthorized = false;
   $("adminTools").classList.add("hidden");
   $("adminLogin").classList.remove("hidden");
-  $("adminPassword").value = "";
   toast("Выход из админки");
 }
 
