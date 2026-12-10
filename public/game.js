@@ -4,10 +4,15 @@
 const tg = window.Telegram?.WebApp;
 tg?.ready();
 tg?.expand();
+// Администратор JEELY
+const ADMIN_ID = "6534556386";
 
+function isAdmin() {
+  const userId = String(tg?.initDataUnsafe?.user?.id || "");
+  return userId === ADMIN_ID;
+}
 const $ = id => document.getElementById(id);
 const SAVE_KEY = "jeelySave";
-const ADMIN_PASSWORD = "JEELYADMIN333";
 
 const DEFAULT = {
   coins: 0,
@@ -174,6 +179,10 @@ function spend(currency, amount) {
 }
 
 function showPage(id, button) {
+    if (id === "admin" && !isAdmin()) {
+    toast("⛔ Доступ запрещён!");
+    return;
+  }
   document.querySelectorAll(".page").forEach(p => {
     p.classList.toggle("active", p.id === id);
   });
@@ -613,7 +622,10 @@ async function claimReferralRewards() {
   }
 }
 
-async function adminLogin() {
+async function adminLogin() {   if (!isAdmin()) {
+    toast("⛔ У тебя нет доступа!");
+    return;
+  } 
   if (!tg?.initData) {
     toast("Админ-панель работает через Telegram");
     return;
@@ -682,7 +694,11 @@ function tick() {
   render();
 }
 
-function init() {
+function init() {   const adminTab = $("adminTab");
+
+  if (adminTab) {
+    adminTab.classList.toggle ("hidden", !isAdmin());
+  }
   const elapsed = Math.max(0, Math.floor((Date.now() - (game.lastSave || Date.now())) / 1000));
   game.energy = Math.min(game.maxEnergy, game.energy + elapsed);
 
