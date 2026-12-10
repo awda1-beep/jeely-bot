@@ -569,6 +569,7 @@ async function api(path, payload = {}) {
   return data;
 }
 
+
 async function loadTasks() {
   const taskGroups = {
     easy: $("easyTasks"),
@@ -577,22 +578,34 @@ async function loadTasks() {
   };
 
   const tasks = [
-    { id: "easy_clicks", group: "easy", title: "Сделать 100 кликов", target: 100, reward: "500 🪙", progress: () => game.totalClicks },
-    { id: "easy_earned", group: "easy", title: "Заработать 1 000 Coins", target: 1000, reward: "1 000 🪙", progress: () => game.totalEarned },
-    { id: "easy_upgrade", group: "easy", title: "Купить 1 улучшение", target: 1, reward: "1 500 🪙", progress: () => game.totalUpgrades },
-    { id: "medium_clicks", group: "medium", title: "Сделать 5 000 кликов", target: 5000, reward: "3 💎", progress: () => game.totalClicks },
-    { id: "medium_level", group: "medium", title: "Достичь 10 уровня", target: 10, reward: "5 💎", progress: () => level() },
-    { id: "medium_referrals", group: "medium", title: "Пригласить 5 друзей", target: 5, reward: "7 💎", progress: () => Number($("refCount")?.textContent || 0) },
-    { id: "hard_clicks", group: "hard", title: "Сделать 100 000 кликов", target: 100000, reward: "1 ⭐", progress: () => game.totalClicks },
-    { id: "hard_level", group: "hard", title: "Достичь 50 уровня", target: 50, reward: "2 ⭐", progress: () => level() },
-    { id: "hard_prestige", group: "hard", title: "Получить 10 престижей", target: 10, reward: "3 ⭐", progress: () => game.prestige }
+    { id: "easy_clicks", group: "easy", title: "Сделать 100 кликов", target: 100, reward: "500 🪙", amount: 500, currency: "coins", progress: () => game.totalClicks },
+    { id: "easy_earned", group: "easy", title: "Заработать 1 000 Coins", target: 1000, reward: "1 000 🪙", amount: 1000, currency: "coins", progress: () => game.totalEarned },
+    { id: "easy_upgrade", group: "easy", title: "Купить 1 улучшение", target: 1, reward: "1 500 🪙", amount: 1500, currency: "coins", progress: () => game.totalUpgrades },
+    { id: "medium_clicks", group: "medium", title: "Сделать 5 000 кликов", target: 5000, reward: "3 💎", amount: 3, currency: "shards", progress: () => game.totalClicks },
+    { id: "medium_level", group: "medium", title: "Достичь 10 уровня", target: 10, reward: "5 💎", amount: 5, currency: "shards", progress: () => level() },
+    { id: "medium_referrals", group: "medium", title: "Пригласить 5 друзей", target: 5, reward: "7 💎", amount: 7, currency: "shards", progress: () => Number($("refCount")?.textContent || 0) },
+    { id: "hard_clicks", group: "hard", title: "Сделать 100 000 кликов", target: 100000, reward: "1 ⭐", amount: 1, currency: "stars", progress: () => game.totalClicks },
+    { id: "hard_level", group: "hard", title: "Достичь 50 уровня", target: 50, reward: "2 ⭐", amount: 2, currency: "stars", progress: () => level() },
+    { id: "hard_prestige", group: "hard", title: "Получить 10 престижей", target: 10, reward: "3 ⭐", amount: 3, currency: "stars", progress: () => game.prestige }
   ];
+
+  let savedTasks = {};
+
+  try {
+    const data = await api("/api/tasks");
+    (data.tasks || []).forEach(task => {
+      savedTasks[task.task_id] = task;
+    });
+  } catch (error) {
+    console.error("Не удалось загрузить задания:", error);
+  }
 
   Object.values(taskGroups).forEach(group => group.replaceChildren());
 
   tasks.forEach(task => {
     const current = Math.min(task.target, Math.max(0, Number(task.progress()) || 0));
     const percent = Math.floor(current / task.target * 100);
+    const claimed = Number(savedTasks[task.id]?.claimed || 0) === 1;
 
     const card = document.createElement("div");
     card.className = "item-card";
@@ -619,9 +632,42 @@ async function loadTasks() {
     reward.textContent = "Награда: " + task.reward;
 
     description.append(title, progressText, bar, reward);
+
+    if (claimed) {
+      const status = document.createElement("small");
+      status.textContent = "✅ Награда получена";
+      description.appendChild(status);
+    } else if (current >= task.target) {
+      const button = document.createElement("button");
+      button.textContent = "🎁 Забрать награду";
+      button.onclick = () => claimTask(task.id);
+      description.appendChild(button);
+    }
+
     card.appendChild(description);
     taskGroups[task.group].appendChild(card);
   });
+}
+
+async function claimTask(taskId) {
+  try {
+    const data = await api("/api/tasks/claim", { taskId });
+
+    const currency = data.currency;
+    if (!["coins", "shards", "stars"].includes(currency)) {
+      throw new Error("Неизвестная валюта награды");
+    }
+
+    game[currency] += Number(data.reward || 0);
+
+    render();
+    save();
+
+    await loadTasks();
+    toast("🎁 Награда получена!");
+  } catch (error) {
+    toast(error.message);
+  }
 }
 
 async function loadReferrals() {
