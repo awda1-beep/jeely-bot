@@ -199,6 +199,7 @@ function showPage(id, button) {
   }
 
   if (id === "referrals") loadReferrals();
+  if (id === "tasks") loadTasks();
 }
 
 function render() {
@@ -568,15 +569,43 @@ async function api(path, payload = {}) {
   return data;
 }
 async function loadTasks() {
-  try {
-    const data = await api("/api/tasks");
-    const tasks = data.tasks || [];
+  const taskGroups = {
+    easy: $("easyTasks"),
+    medium: $("mediumTasks"),
+    hard: $("hardTasks")
+  };
 
-    console.log("Задания загружены:", tasks);
+  const tasks = [
+    { id: "easy_clicks", group: "easy", title: "Сделать 100 кликов", reward: "500 🪙" },
+    { id: "easy_earned", group: "easy", title: "Заработать 1 000 Coins", reward: "1 000 🪙" },
+    { id: "easy_upgrade", group: "easy", title: "Купить 1 улучшение", reward: "1 500 🪙" },
+    { id: "medium_clicks", group: "medium", title: "Сделать 5 000 кликов", reward: "3 💎" },
+    { id: "medium_level", group: "medium", title: "Достичь 10 уровня", reward: "5 💎" },
+    { id: "medium_referrals", group: "medium", title: "Пригласить 5 друзей", reward: "7 💎" },
+    { id: "hard_clicks", group: "hard", title: "Сделать 100 000 кликов", reward: "1 ⭐" },
+    { id: "hard_level", group: "hard", title: "Достичь 50 уровня", reward: "2 ⭐" },
+    { id: "hard_prestige", group: "hard", title: "Получить 10 престижей", reward: "3 ⭐" }
+  ];
 
-  } catch (error) {
-    console.error("Ошибка загрузки заданий:", error);
-  }
+  Object.values(taskGroups).forEach(group => group.replaceChildren());
+
+  tasks.forEach(task => {
+    const card = document.createElement("div");
+    card.className = "item-card";
+
+    const description = document.createElement("div");
+    description.className = "item-description";
+
+    const title = document.createElement("strong");
+    title.textContent = task.title;
+
+    const reward = document.createElement("small");
+    reward.textContent = "Награда: " + task.reward;
+
+    description.append(title, reward);
+    card.appendChild(description);
+    taskGroups[task.group].appendChild(card);
+  });
 }
 async function loadReferrals() {
   try {
@@ -742,6 +771,7 @@ function init() {   const adminTab = $("adminTab");
   }
 
   loadReferrals();
+                 loadTasks();
   setInterval(tick, 1000);
   setInterval(save, 5000);
   console.log("JEELY BOT 3.0 PURPLE EDITION ready");
