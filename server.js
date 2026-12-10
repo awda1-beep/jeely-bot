@@ -52,6 +52,19 @@ db.exec(`
   );
 `);
 
+db.exec(`
+  CREATE TABLE IF NOT EXISTS player_tasks (
+    user_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    progress INTEGER NOT NULL DEFAULT 0,
+    completed INTEGER NOT NULL DEFAULT 0,
+    claimed INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, task_id),
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  );
+`);
+
 function verifyTelegramInitData(initData) {
   if (!initData || typeof initData !== "string") {
     throw new Error("Нет данных Telegram");
