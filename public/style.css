@@ -465,3 +465,39 @@ select option { background: #160d24; }
     border-radius: 18px;
   }
 }
+
+/* Floating coin animation */
+.main-crystal {
+  position: relative;
+  overflow: visible;
+}
+
+.floating-gain {
+  position: absolute;
+  z-index: 100;
+  transform: translateX(-50%);
+  color: #ffe66d;
+  font-size: 24px;
+  font-weight: 900;
+  text-shadow:
+    0 0 8px #ffd700,
+    0 0 18px #a855f7;
+  pointer-events: none;
+  white-space: nowrap;
+  animation: coinFloat 0.9s ease-out forwards;
+}
+
+@keyframes coinFloat {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 10px) scale(0.6);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1.2);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -65px) scale(0.9);
+  }
+}
