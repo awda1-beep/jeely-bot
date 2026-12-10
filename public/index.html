@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="ru">
 <head>
@@ -113,23 +112,23 @@
       <div id="petList" class="item-list"></div>
     </section>
 
-<section id="tasks" class="page">
-  <h2 class="page-title">📜 Задания</h2>
+    <section id="tasks" class="page">
+      <h2 class="page-title">📜 Задания</h2>
 
-  <div class="info-card">
-    <strong>🏆 Выполняй задания и получай награды!</strong>
-    <p>Чем сложнее задание, тем ценнее награда.</p>
-  </div>
+      <div class="info-card">
+        <strong>🏆 Выполняй задания и получай награды!</strong>
+        <p>Чем сложнее задание, тем ценнее награда.</p>
+      </div>
 
-  <h3 class="section-heading">🪙 Лёгкие задания</h3>
-  <div id="easyTasks" class="item-list"></div>
+      <h3 class="section-heading">🪙 Лёгкие задания</h3>
+      <div id="easyTasks" class="item-list"></div>
 
-  <h3 class="section-heading">💎 Средние задания</h3>
-  <div id="mediumTasks" class="item-list"></div>
+      <h3 class="section-heading">💎 Средние задания</h3>
+      <div id="mediumTasks" class="item-list"></div>
 
-  <h3 class="section-heading">⭐ Экстремальные задания</h3>
-  <div id="hardTasks" class="item-list"></div>
-</section>
+      <h3 class="section-heading">⭐ Экстремальные задания</h3>
+      <div id="hardTasks" class="item-list"></div>
+    </section>
 
     <section id="referrals" class="page">
       <h2 class="page-title">👥 Друзья</h2>
@@ -158,7 +157,7 @@
       <div id="milestones" class="item-list"></div>
       <button class="secondary-button wide-button" onclick="claimReferralRewards()">Забрать награды</button>
     </section>
-    
+
     <section id="info" class="page">
       <h2 class="page-title">ℹ️ JEELY INFO</h2>
       <div class="info-card info-entry">
@@ -220,89 +219,86 @@
     <section id="admin" class="page">
       <h2 class="page-title">👑 Админ-панель</h2>
       <div id="adminLogin" class="info-card">
-  <p>👑 Проверка доступа администратора</p>
-  <button class="primary-button wide-button" onclick="adminLogin()">Открыть админ-панель</button>
-  <p class="hint">Доступ разрешён только владельцу JEELY BOT.</p>
-</div>
-      
-<div id="adminTools" class="info-card hidden">
-  <h3>👑 Управление JEELY</h3>
+        <p>👑 Проверка доступа администратора</p>
+        <button class="primary-button wide-button" onclick="adminLogin()">Открыть админ-панель</button>
+        <p class="hint">Доступ разрешён только владельцу JEELY BOT.</p>
+      </div>
 
-  <div class="admin-menu">
-    <button class="upgrade-card" onclick="adminSelectCurrency('coins')">
-      <span class="upgrade-icon">🪙</span>
-      <strong>Выдать Coins</strong>
-      <small>Основная валюта</small>
-    </button>
+      <div id="adminTools" class="info-card hidden">
+        <h3>👑 Управление JEELY</h3>
 
-    <button class="upgrade-card" onclick="adminSelectCurrency('shards')">
-      <span class="upgrade-icon">💎</span>
-      <strong>Выдать Shards</strong>
-      <small>Редкая валюта</small>
-    </button>
+        <div class="admin-menu">
+          <button class="upgrade-card" onclick="adminSelectCurrency('coins')">
+            <span class="upgrade-icon">🪙</span>
+            <strong>Выдать Coins</strong>
+            <small>Основная валюта</small>
+          </button>
 
-    <button class="upgrade-card" onclick="adminSelectCurrency('stars')">
-      <span class="upgrade-icon">⭐</span>
-      <strong>Выдать STAR</strong>
-      <small>Легендарная валюта</small>
-    </button>
-  </div>
+          <button class="upgrade-card" onclick="adminSelectCurrency('shards')">
+            <span class="upgrade-icon">💎</span>
+            <strong>Выдать Shards</strong>
+            <small>Редкая валюта</small>
+          </button>
 
-  <h3>🎁 Выдача награды</h3>
+          <button class="upgrade-card" onclick="adminSelectCurrency('stars')">
+            <span class="upgrade-icon">⭐</span>
+            <strong>Выдать STAR</strong>
+            <small>Легендарная валюта</small>
+          </button>
+        </div>
 
-  <input id="adminTarget" inputmode="numeric"
-    placeholder="🆔 Telegram ID игрока">
+        <h3>🎁 Выдача награды</h3>
 
-  <input id="adminAmount" type="number" min="1"
-    placeholder="Количество">
+        <input id="adminTarget" inputmode="numeric" placeholder="🆔 Telegram ID игрока">
+        <input id="adminAmount" type="number" min="1" placeholder="Количество">
+        <input id="adminCurrency" type="hidden" value="coins">
 
-  <input id="adminCurrency" type="hidden" value="coins">
+        <p id="adminSelectedCurrency" class="hint">
+          Выбрано: 🪙 Coins
+        </p>
 
-  <p id="adminSelectedCurrency" class="hint">
-    Выбрано: 🪙 Coins
-  </p>
+        <button class="primary-button wide-button" onclick="adminGrant()">
+          🎁 Выдать награду
+        </button>
 
-  <button class="primary-button wide-button" onclick="adminGrant()">
-    🎁 Выдать награду
-  </button>
-
-  <button class="secondary-button wide-button" onclick="adminLogout()">
-    ↩️ Выйти из админки
-  </button>
-</div>
-
+        <button class="secondary-button wide-button" onclick="adminLogout()">
+          ↩️ Выйти из админки
+        </button>
+      </div>
     </section>
   </main>
 
- <nav class="bottom-nav">
-  <button class="nav-item active" onclick="showPage('home',this)">
-    <span>🏠</span><small>Главная</small>
-  </button>
+  <nav class="bottom-nav">
+    <button class="nav-item active" onclick="showPage('home',this)">
+      <span>🏠</span><small>Главная</small>
+    </button>
 
-  <button class="nav-item" onclick="showPage('shop',this)">
-    <span>🏪</span><small>Магазин</small>
-  </button>
+    <button class="nav-item" onclick="showPage('shop',this)">
+      <span>🏪</span><small>Магазин</small>
+    </button>
 
-  <button class="nav-item" onclick="showPage('pets',this)">
-    <span>🐾</span><small>Питомцы</small>
-  </button>
-<button class="nav-item" onclick="showPage('tasks',this)">
-  <span>📜</span><small>Задания</small>
-</button>
-  <button class="nav-item" onclick="showPage('referrals',this)">
-    <span>👥</span><small>Друзья</small>
-  </button>
+    <button class="nav-item" onclick="showPage('pets',this)">
+      <span>🐾</span><small>Питомцы</small>
+    </button>
 
-  <button class="nav-item" onclick="showPage('info',this)">
-    <span>ℹ️</span><small>Инфо</small>
-  </button>
+    <button class="nav-item" onclick="showPage('tasks',this)">
+      <span>📜</span><small>Задания</small>
+    </button>
 
-  <button id="adminTab" class="nav-item hidden" onclick="showPage('admin',this)">
-    <span>👑</span><small>Админ</small>
-  </button>
-</nav>
+    <button class="nav-item" onclick="showPage('referrals',this)">
+      <span>👥</span><small>Друзья</small>
+    </button>
 
-<div id="toast" class="toast"></div>
-<script src="game.js"></script>
+    <button class="nav-item" onclick="showPage('info',this)">
+      <span>ℹ️</span><small>Инфо</small>
+    </button>
+
+    <button id="adminTab" class="nav-item hidden" onclick="showPage('admin',this)">
+      <span>👑</span><small>Админ</small>
+    </button>
+  </nav>
+
+  <div id="toast" class="toast"></div>
+  <script src="game.js"></script>
 </body>
 </html>
