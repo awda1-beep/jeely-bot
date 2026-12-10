@@ -642,8 +642,26 @@ async function adminLogin() {   if (!isAdmin()) {
   }
 }
 
+function adminSelectCurrency(currency) {
+  const currencies = {
+    coins: "🪙 Coins",
+    shards: "💎 Shards",
+    stars: "⭐ STAR"
+  };
+
+  if (!currencies[currency]) return;
+
+  $("adminCurrency").value = currency;
+  $("adminSelectedCurrency").textContent =
+    "Выбрано: " + currencies[currency];
+
+  toast("Выбрана валюта: " + currencies[currency]);
+}
+
 async function adminGrant() {
-  if (!adminAuthorized) return toast("Сначала войди в админку");
+  if (!isAdmin() || !adminAuthorized) {
+  return toast("⛔ Нет доступа!");
+}
 
   const target = $("adminTarget").value.trim();
   const amount = Math.floor(Number($("adminAmount").value));
