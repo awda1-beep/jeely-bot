@@ -31,41 +31,41 @@ app.use(express.static(path.join(__dirname, "public")));
 const db = new Database(path.join(__dirname, "jeely.sqlite"));
 db.pragma("journal_mode = WAL");
 
-db.exec(`
-  CREATE TABLE IF NOT EXISTS users (
-    id TEXT PRIMARY KEY,
-    referral_code TEXT UNIQUE NOT NULL,
-    referred_by TEXT,
-    pending_coins INTEGER NOT NULL DEFAULT 0,
-    coins INTEGER NOT NULL DEFAULT 0,
-    shards INTEGER NOT NULL DEFAULT 0,
-    stars INTEGER NOT NULL DEFAULT 0,
-    claimed_milestones TEXT NOT NULL DEFAULT '[]',
-    created_at INTEGER NOT NULL
-  );
-
-  CREATE TABLE IF NOT EXISTS referrals (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    inviter_id TEXT NOT NULL,
-    invited_id TEXT NOT NULL UNIQUE,
-    created_at INTEGER NOT NULL
-  );
-`);
 
 db.exec(`
-  CREATE TABLE IF NOT EXISTS player_tasks (
-    user_id TEXT NOT NULL,
-    task_id TEXT NOT NULL,
-    progress INTEGER NOT NULL DEFAULT 0,
-    completed INTEGER NOT NULL DEFAULT 0,
-    claimed INTEGER NOT NULL DEFAULT 0,
-    updated_at INTEGER NOT NULL,
-    PRIMARY KEY (user_id, task_id),
-    FOREIGN KEY (user_id) REFERENCES users(id)
-  );
+CREATE TABLE IF NOT EXISTS users (
+id TEXT PRIMARY KEY,
+referral_code TEXT UNIQUE NOT NULL,
+referred_by TEXT,
+pending_coins INTEGER NOT NULL DEFAULT 0,
+coins INTEGER NOT NULL DEFAULT 0,
+shards INTEGER NOT NULL DEFAULT 0,
+stars INTEGER NOT NULL DEFAULT 0,
+claimed_milestones TEXT NOT NULL DEFAULT '[]',
+created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS referrals (
+id INTEGER PRIMARY KEY AUTOINCREMENT,
+inviter_id TEXT NOT NULL,
+invited_id TEXT NOT NULL UNIQUE,
+created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS player_tasks (
+user_id TEXT NOT NULL,
+task_id TEXT NOT NULL,
+progress INTEGER NOT NULL DEFAULT 0,
+completed INTEGER NOT NULL DEFAULT 0,
+claimed INTEGER NOT NULL DEFAULT 0,
+updated_at INTEGER NOT NULL,
+PRIMARY KEY (user_id, task_id),
+FOREIGN KEY (user_id) REFERENCES users(id)
+);
 `);
 
-function verifyTelegramInitData(initData) {
+function verifyTelegramInitData(initData)
+ {
   if (!initData || typeof initData !== "string") {
     throw new Error("Нет данных Telegram");
   }
