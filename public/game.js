@@ -231,6 +231,23 @@ function render() {
   renderPets();
 }
 
+
+function showFloatingGain(gain) {
+  const crystal = document.getElementById("mainCrystal");
+  if (!crystal) return;
+
+  const popup = document.createElement("div");
+  popup.className = "floating-gain";
+  popup.textContent = `+${gain} 🪙`;
+
+  popup.style.left = `${35 + Math.random() * 30}%`;
+  popup.style.top = "35%";
+
+  crystal.appendChild(popup);
+
+  setTimeout(() => popup.remove(), 900);
+}
+
 function tapCrystal() {
   if (game.energy < 1) {
     toast("⚡ Энергия закончилась!");
@@ -242,6 +259,7 @@ function tapCrystal() {
 
   let gain = game.power * multiplier("click");
   if (Date.now() < activeBoostUntil) gain *= 2;
+
   if (Math.random() < 0.05) {
     gain *= 3;
     toast("💥 Критический клик!");
@@ -250,9 +268,12 @@ function tapCrystal() {
   gain = Math.max(1, Math.floor(gain));
   addCoins(gain);
 
+  showFloatingGain(gain);
+
   render();
   save();
 }
+
 
 function buyUpgrade(type) {
   if (type === "power") {
