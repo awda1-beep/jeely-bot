@@ -281,6 +281,78 @@ app.post("/api/referrals/claim", auth, (req, res) => {
     res.status(500).json({ error: "Не удалось получить награду" });
   }
 });
+const TASKS = {
+  easy_clicks: { target: 100, reward: 500, currency: "coins" },
+  easy_earned: { target: 1000, reward: 1000, currency: "coins" },
+  easy_upgrade: { target: 1, reward: 1500, currency: "coins" },
+
+  medium_clicks: { target: 5000, reward: 3, currency: "shards" },
+  medium_level: { target: 10, reward: 5, currency: "shards" },
+  medium_referrals: { target: 5, reward: 7, currency: "shards" },
+
+  hard_clicks: { target: 100000, reward: 1, currency: "stars" },
+  hard_level: { target: 50, reward: 2, currency: "stars" },
+  hard_prestige: { target: 10, reward: 3, currency: "stars" }
+};
+
+app.post("/api/tasks", auth, (req, res) => {
+  try {
+    const user = ensureUser(req.telegramUser);
+
+    const rows = db.prepare(`
+      SELECT task_id, progress, completed, claimed
+      FROM player_tasks
+      WHERE user_id = ?
+    `).all(user.id);
+
+    res.json({ tasks: rows });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Не удалось загрузить задания" });
+  }
+});
+
+app.post("/api/tasks/claim", auth, (req, res) => {
+  try {
+    const user = ensureUser(req.telegramUser);
+    const taskId = String(req.body.taskId || "");
+    const task = TASKS[taskId];
+
+    if (!task) {
+      return res.status(400).json({ error: "Неизвестное задание" });
+    }
+
+    const result = db.transaction(() => {
+      const row = db.prepare(`
+        SELECT completed, claimed
+        FROM player_tasks
+        WHERE user_id = ? AND task_id = ?
+      `).get(user.id, taskId);
+
+      if (!row || !row.completed || row.claimed) {
+        throw new Error("Задание ещё не выполнено или награда уже получена");
+      }
+
+      db.prepare(`
+        UPDATE player_tasks
+        SET claimed = 1, updated_at = ?
+        WHERE user_id = ? AND task_id = ?
+      `).run(Date.now(), user.id, taskId);
+
+      db.prepare(`
+        UPDATE users
+        SET ${task.currency} = ${task.currency} + ?
+        WHERE id = ?
+      `).run(task.reward, user.id);
+
+      return { reward: task.reward, currency: task.currency };
+    })();
+
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
 
 app.post("/api/admin/check", auth, (req, res) => {
   if (!isAdmin(req.telegramUser.id)) {
