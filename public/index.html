@@ -206,18 +206,53 @@
   <button class="primary-button wide-button" onclick="adminLogin()">Открыть админ-панель</button>
   <p class="hint">Доступ разрешён только владельцу JEELY BOT.</p>
 </div>
-      <div id="adminTools" class="info-card hidden">
-        <strong>Выдача валюты игроку</strong>
-        <input id="adminTarget" inputmode="numeric" placeholder="Telegram ID игрока">
-        <input id="adminAmount" type="number" min="1" placeholder="Количество">
-        <select id="adminCurrency">
-          <option value="coins">🪙 Coins</option>
-          <option value="shards">💎 Shards</option>
-          <option value="stars">⭐ STAR</option>
-        </select>
-        <button class="primary-button wide-button" onclick="adminGrant()">Выдать валюту</button>
-        <button class="secondary-button wide-button" onclick="adminLogout()">Выйти</button>
-      </div>
+      
+<div id="adminTools" class="info-card hidden">
+  <h3>👑 Управление JEELY</h3>
+
+  <div class="admin-menu">
+    <button class="upgrade-card" onclick="adminSelectCurrency('coins')">
+      <span class="upgrade-icon">🪙</span>
+      <strong>Выдать Coins</strong>
+      <small>Основная валюта</small>
+    </button>
+
+    <button class="upgrade-card" onclick="adminSelectCurrency('shards')">
+      <span class="upgrade-icon">💎</span>
+      <strong>Выдать Shards</strong>
+      <small>Редкая валюта</small>
+    </button>
+
+    <button class="upgrade-card" onclick="adminSelectCurrency('stars')">
+      <span class="upgrade-icon">⭐</span>
+      <strong>Выдать STAR</strong>
+      <small>Легендарная валюта</small>
+    </button>
+  </div>
+
+  <h3>🎁 Выдача награды</h3>
+
+  <input id="adminTarget" inputmode="numeric"
+    placeholder="🆔 Telegram ID игрока">
+
+  <input id="adminAmount" type="number" min="1"
+    placeholder="Количество">
+
+  <input id="adminCurrency" type="hidden" value="coins">
+
+  <p id="adminSelectedCurrency" class="hint">
+    Выбрано: 🪙 Coins
+  </p>
+
+  <button class="primary-button wide-button" onclick="adminGrant()">
+    🎁 Выдать награду
+  </button>
+
+  <button class="secondary-button wide-button" onclick="adminLogout()">
+    ↩️ Выйти из админки
+  </button>
+</div>
+
     </section>
   </main>
 
