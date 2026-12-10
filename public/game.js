@@ -568,6 +568,7 @@ async function api(path, payload = {}) {
   if (!response.ok) throw new Error(data.error || "Ошибка сервера");
   return data;
 }
+
 async function loadTasks() {
   const taskGroups = {
     easy: $("easyTasks"),
@@ -576,20 +577,23 @@ async function loadTasks() {
   };
 
   const tasks = [
-    { id: "easy_clicks", group: "easy", title: "Сделать 100 кликов", reward: "500 🪙" },
-    { id: "easy_earned", group: "easy", title: "Заработать 1 000 Coins", reward: "1 000 🪙" },
-    { id: "easy_upgrade", group: "easy", title: "Купить 1 улучшение", reward: "1 500 🪙" },
-    { id: "medium_clicks", group: "medium", title: "Сделать 5 000 кликов", reward: "3 💎" },
-    { id: "medium_level", group: "medium", title: "Достичь 10 уровня", reward: "5 💎" },
-    { id: "medium_referrals", group: "medium", title: "Пригласить 5 друзей", reward: "7 💎" },
-    { id: "hard_clicks", group: "hard", title: "Сделать 100 000 кликов", reward: "1 ⭐" },
-    { id: "hard_level", group: "hard", title: "Достичь 50 уровня", reward: "2 ⭐" },
-    { id: "hard_prestige", group: "hard", title: "Получить 10 престижей", reward: "3 ⭐" }
+    { id: "easy_clicks", group: "easy", title: "Сделать 100 кликов", target: 100, reward: "500 🪙", progress: () => game.totalClicks },
+    { id: "easy_earned", group: "easy", title: "Заработать 1 000 Coins", target: 1000, reward: "1 000 🪙", progress: () => game.totalEarned },
+    { id: "easy_upgrade", group: "easy", title: "Купить 1 улучшение", target: 1, reward: "1 500 🪙", progress: () => game.totalUpgrades },
+    { id: "medium_clicks", group: "medium", title: "Сделать 5 000 кликов", target: 5000, reward: "3 💎", progress: () => game.totalClicks },
+    { id: "medium_level", group: "medium", title: "Достичь 10 уровня", target: 10, reward: "5 💎", progress: () => level() },
+    { id: "medium_referrals", group: "medium", title: "Пригласить 5 друзей", target: 5, reward: "7 💎", progress: () => Number($("refCount")?.textContent || 0) },
+    { id: "hard_clicks", group: "hard", title: "Сделать 100 000 кликов", target: 100000, reward: "1 ⭐", progress: () => game.totalClicks },
+    { id: "hard_level", group: "hard", title: "Достичь 50 уровня", target: 50, reward: "2 ⭐", progress: () => level() },
+    { id: "hard_prestige", group: "hard", title: "Получить 10 престижей", target: 10, reward: "3 ⭐", progress: () => game.prestige }
   ];
 
   Object.values(taskGroups).forEach(group => group.replaceChildren());
 
   tasks.forEach(task => {
+    const current = Math.min(task.target, Math.max(0, Number(task.progress()) || 0));
+    const percent = Math.floor(current / task.target * 100);
+
     const card = document.createElement("div");
     card.className = "item-card";
 
@@ -599,14 +603,27 @@ async function loadTasks() {
     const title = document.createElement("strong");
     title.textContent = task.title;
 
+    const progressText = document.createElement("small");
+    progressText.textContent = `${current.toLocaleString("ru-RU")} / ${task.target.toLocaleString("ru-RU")} (${percent}%)`;
+
+    const bar = document.createElement("div");
+    bar.className = "progress-track";
+
+    const fill = document.createElement("div");
+    fill.className = "progress-fill";
+    fill.style.width = percent + "%";
+
+    bar.appendChild(fill);
+
     const reward = document.createElement("small");
     reward.textContent = "Награда: " + task.reward;
 
-    description.append(title, reward);
+    description.append(title, progressText, bar, reward);
     card.appendChild(description);
     taskGroups[task.group].appendChild(card);
   });
 }
+
 async function loadReferrals() {
   try {
     const data = await api("/api/referrals");
