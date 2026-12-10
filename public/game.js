@@ -202,6 +202,39 @@ function showPage(id, button) {
   if (id === "tasks") loadTasks();
 }
 
+let taskProgressSyncAt = 0;
+let taskProgressSyncBusy = false;
+
+async function syncTaskProgress() {
+  if (taskProgressSyncBusy) return;
+  if (Date.now() - taskProgressSyncAt < 15000) return;
+
+  taskProgressSyncBusy = true;
+  taskProgressSyncAt = Date.now();
+
+  try {
+    await api("/api/tasks/progress", {
+      stats: {
+        totalClicks: game.totalClicks,
+        totalEarned: game.totalEarned,
+        totalUpgrades: game.totalUpgrades,
+        level: level(),
+        prestige: game.prestige
+      }
+    });
+
+    const tasksPage = $("tasks");
+    if (tasksPage?.classList.contains("active")) {
+      await loadTasks();
+    }
+  } catch (error) {
+    console.error("Ошибка синхронизации заданий:", error);
+    taskProgressSyncAt = 0;
+  } finally {
+    taskProgressSyncBusy = false;
+  }
+}
+
 function render() {
   $("coins").textContent = fmt(game.coins);
   $("shards").textContent = fmt(game.shards);
@@ -243,6 +276,7 @@ function render() {
 
   renderShop();
   renderPets();
+  syncTaskProgress();
 }
 
 
